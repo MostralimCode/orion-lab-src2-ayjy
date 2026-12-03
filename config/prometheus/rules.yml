@@ -125,5 +125,19 @@ groups:
           summary: "Absence de trafic ou échec de la sonde HTTPS sur Traefik"
           description: "Aucune requête n'est observée sur le service rag@file depuis 5 min ou la sonde blackbox HTTPS échoue."
 
-      # TODO(lab-2b): ajouter l'alerte OrionWorkerFraicheurIndexationTicket (severity: ticket, service: orion-worker)
-      # lorsque l'indexation documentaire du worker ne progresse plus.
+      # Justification (lab 2b) - mesures sur 15 min en marche normale :
+      #   - âge du dernier succès = time() - worker_last_success_timestamp_seconds ;
+      #   - courbe en dent de scie de période ~70 s (un cycle réussi environ chaque minute) ;
+      #   - plus haut sommet mesuré : 74,4 s (max_over_time sur 15 min), pics visuels entre 68 et 76 s.
+      # Seuil : 150 s, soit ~2x le plus haut sommet -> jamais atteint en marche normale.
+      # for: 30s -> 3 évaluations consécutives (groupe évalué toutes les 10 s) avant de sonner.
+      # Délai de détection après un blocage : <= 150 s + 30 s, soit ~3 min (< 4 min exigées).
+      - alert: OrionWorkerFraicheurIndexationTicket
+        expr: (time() - worker_last_success_timestamp_seconds{job="worker"}) > 150
+        for: 30s
+        labels:
+          severity: ticket
+          service: orion-worker
+        annotations:
+          summary: "L'indexation documentaire du worker ne progresse plus"
+          description: "Aucun cycle d'indexation réussi depuis plus de 150 s (période nominale ~70 s) : le corpus servi par Orion n'est plus à jour."
