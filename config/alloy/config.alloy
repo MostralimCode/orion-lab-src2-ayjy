@@ -32,27 +32,46 @@ loki.source.docker "containers" {
 }
 
 loki.process "orion_logs" {
-  // # TODO(lab-2a): ajouter les étapes stage.replace pour masquer les données sensibles dans les logs
+  // Masquage RGPD sur la ligne brute, avant tout décodage :
+  // seul le groupe capturant (la valeur sensible) est remplacé, les guillemets JSON restent intacts.
+  stage.replace {
+    expression = "(sk-nordel-[a-z]+-[A-Za-z0-9]+)"
+    replace    = "[REDACTED_API_KEY]"
+  }
+
+  stage.replace {
+    expression = "([a-zA-Z0-9_.+-]+@nordel\\.example)"
+    replace    = "[REDACTED_EMAIL]"
+  }
 
   stage.json {
     expressions = {
-      ts      = "ts",
-      service = "service",
-      msg     = "msg",
-      // # TODO(lab-2a): extraire les champs JSON nécessaires au tri et à la corrélation
+      ts       = "ts",
+      service  = "service",
+      msg      = "msg",
+      level    = "level",
+      team     = "team",
+      version  = "version",
+      trace_id = "trace_id",
+      span_id  = "span_id",
     }
   }
 
+  // Labels indexés : peu de valeurs possibles (budget <= 1 000 flux actifs)
   stage.labels {
     values = {
       service = "",
-      // # TODO(lab-2a): sélectionner les labels à faible cardinalité (budget <= 1 000 flux actifs)
+      level   = "",
+      team    = "",
     }
   }
 
+  // Forte cardinalité ou valeur qui change à chaque déploiement : hors index
   stage.structured_metadata {
     values = {
-      // # TODO(lab-2a): attacher les champs à forte cardinalité (ex. trace_id) via stage.structured_metadata
+      trace_id = "",
+      span_id  = "",
+      version  = "",
     }
   }
 
