@@ -1,0 +1,25 @@
+# ServiceMonitor (Prometheus Operator) : collecte des métriques de la gateway Orion,
+# source de gateway_requests_total{team,code} et gateway_quota_rejections_total{team},
+# qui ont révélé l'incident du game day (429 sur l'équipe dev).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: orion-gateway-monitor
+  namespace: orion
+  labels:
+    release: prometheus-stack        # sélectionné par l'instance Prometheus de l'Operator
+    app.kubernetes.io/part-of: orion
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orion-gateway   # labels du Service Kubernetes de la gateway
+  namespaceSelector:
+    matchNames: [orion]
+  endpoints:
+    - port: http-metrics             # nom du port du Service exposant /metrics
+      path: /metrics
+      interval: 10s                  # même cadence que le scrape local (détection en < 1 min)
+      scrapeTimeout: 8s
+      metricRelabelings:
+        - action: labeldrop          # pas de label à forte cardinalité dans la TSDB
+          regex: "(pod_ip)"

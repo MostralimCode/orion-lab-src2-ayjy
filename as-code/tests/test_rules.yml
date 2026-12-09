@@ -1,0 +1,82 @@
+# Tests unitaires promtool des règles Orion
+rule_files:
+- ../rules/recording-rules.yml
+- ../rules/alerting-rules.yml
+evaluation_interval: 10s
+tests:
+- interval: 10s
+  name: 'Nominal : 5 req/s, 0 erreur -> ratio 0, burn rate muet'
+  input_series:
+  - series: traefik_service_requests_total{service="rag@file", code="200"}
+    values: 0+50x60
+  promql_expr_test:
+  - expr: job:traefik_errors:ratio_rate40s
+    eval_time: 5m
+    exp_samples:
+    - labels: job:traefik_errors:ratio_rate40s
+      value: 0
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OrionSLODisponibiliteBurnRatePage
+    exp_alerts: []
+- interval: 10s
+  name: 'Panne : 20 % de 500 -> ratio 0,2 > 0,072, burn rate firing'
+  input_series:
+  - series: traefik_service_requests_total{service="rag@file", code="200"}
+    values: 0+40x60
+  - series: traefik_service_requests_total{service="rag@file", code="500"}
+    values: 0+10x60
+  promql_expr_test:
+  - expr: job:traefik_errors:ratio_rate40s
+    eval_time: 5m
+    exp_samples:
+    - labels: job:traefik_errors:ratio_rate40s
+      value: 0.2
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OrionSLODisponibiliteBurnRatePage
+    exp_alerts:
+    - exp_labels:
+        severity: page
+        slo: availability
+        service: orion-rag
+      exp_annotations:
+        summary: Consommation rapide du budget d'erreur de disponibilité d'Orion (burn rate > 14,4x)
+        description: Le taux d'erreur 5xx hors 429 dépasse le seuil de burn rate rapide sur 8 min et 40 s.
+- interval: 10s
+  name: '429 exclus du SLI : 20 % de 429 -> ratio 0, burn rate muet'
+  input_series:
+  - series: traefik_service_requests_total{service="rag@file", code="200"}
+    values: 0+40x60
+  - series: traefik_service_requests_total{service="rag@file", code="429"}
+    values: 0+10x60
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OrionSLODisponibiliteBurnRatePage
+    exp_alerts: []
+- interval: 10s
+  name: 'Worker nominal : succès continus -> fraîcheur muette'
+  input_series:
+  - series: worker_last_success_timestamp_seconds{job="worker", instance="worker:9101"}
+    values: 0+10x60
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OrionWorkerFraicheurIndexationTicket
+    exp_alerts: []
+- interval: 10s
+  name: 'Worker figé : âge > 150 s pendant 30 s -> fraîcheur firing'
+  input_series:
+  - series: worker_last_success_timestamp_seconds{job="worker", instance="worker:9101"}
+    values: '0x60'
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OrionWorkerFraicheurIndexationTicket
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+        service: orion-worker
+        job: worker
+        instance: worker:9101
+      exp_annotations:
+        summary: L'indexation documentaire du worker ne progresse plus
+        description: 'Aucun cycle d''indexation réussi depuis plus de 150 s (période nominale ~70 s) : le corpus servi par Orion n''est plus à jour.'

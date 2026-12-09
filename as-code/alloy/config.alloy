@@ -1,0 +1,117 @@
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+// ============================================================================
+// 1. Découverte des conteneurs Docker et collecte des logs -> Loki
+// ============================================================================
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.orion_logs.receiver]
+}
+
+loki.process "orion_logs" {
+  // Masquage RGPD sur la ligne brute, avant tout décodage :
+  // seul le groupe capturant (la valeur sensible) est remplacé, les guillemets JSON restent intacts.
+  stage.replace {
+    expression = "(sk-nordel-[a-z]+-[A-Za-z0-9]+)"
+    replace    = "[REDACTED_API_KEY]"
+  }
+
+  stage.replace {
+    expression = "([a-zA-Z0-9_.+-]+@nordel\\.example)"
+    replace    = "[REDACTED_EMAIL]"
+  }
+
+  stage.json {
+    expressions = {
+      ts       = "ts",
+      service  = "service",
+      msg      = "msg",
+      level    = "level",
+      team     = "team",
+      version  = "version",
+      trace_id = "trace_id",
+      span_id  = "span_id",
+    }
+  }
+
+  // Labels indexés : peu de valeurs possibles (budget <= 1 000 flux actifs)
+  stage.labels {
+    values = {
+      service = "",
+      level   = "",
+      team    = "",
+    }
+  }
+
+  // Forte cardinalité ou valeur qui change à chaque déploiement : hors index
+  stage.structured_metadata {
+    values = {
+      trace_id = "",
+      span_id  = "",
+      version  = "",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// ============================================================================
+// 2. Réception des traces OTLP -> Tempo
+// ============================================================================
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  timeout         = "2s"
+  send_batch_size = 512
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}

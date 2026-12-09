@@ -1,0 +1,35 @@
+# PrometheusRule (Prometheus Operator) : transposition Kubernetes des alertes liées au game day.
+# - OrionQuotaEquipeRejetsTicket : a détecté l'incident du game day (quota de jetons de dev abaissé à 1200).
+# - OrionWorkerFraicheurIndexationTicket : panne silencieuse du worker (lab 2b).
+# Le label release: prometheus-stack permet à l'instance Prometheus de l'Operator de sélectionner ces règles.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orion-gameday-rules
+  namespace: orion
+  labels:
+    release: prometheus-stack
+    role: alert-rules
+spec:
+  groups:
+  - name: orion_gameday_quota_et_fraicheur
+    interval: 30s
+    rules:
+    - alert: OrionQuotaEquipeRejetsTicket
+      expr: sum by (team) (increase(gateway_quota_rejections_total[5m])) >= 10
+      for: 1m
+      labels:
+        severity: ticket
+        service: orion-gateway
+      annotations:
+        summary: Rejets de quota (HTTP 429) pour l'équipe {{ $labels.team }}
+        description: Au moins 10 requêtes de l'équipe {{ $labels.team }} ont été rejetées pour dépassement de quota sur 5 min.
+    - alert: OrionWorkerFraicheurIndexationTicket
+      expr: (time() - worker_last_success_timestamp_seconds{job="worker"}) > 150
+      for: 30s
+      labels:
+        severity: ticket
+        service: orion-worker
+      annotations:
+        summary: L'indexation documentaire du worker ne progresse plus
+        description: 'Aucun cycle d''indexation réussi depuis plus de 150 s (période nominale ~70 s) : le corpus servi par Orion n''est plus à jour.'

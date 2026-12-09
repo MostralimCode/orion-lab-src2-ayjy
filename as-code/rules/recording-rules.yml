@@ -1,0 +1,35 @@
+# Recording rules Orion (SLI) - source : config/prometheus/rules.yml, chargé et validé par make check-lab1b
+groups:
+- name: orion_slo_recording
+  interval: 10s
+  rules:
+  - record: job:traefik_requests:rate5m
+    expr: sum(rate(traefik_service_requests_total{service="rag@file", code!="429"}[5m]))
+  - record: job:traefik_errors:ratio_rate8m
+    expr: '(sum(rate(traefik_service_requests_total{service="rag@file", code=~"5.."}[8m])) or vector(0))
+
+      /
+
+      sum(rate(traefik_service_requests_total{service="rag@file", code!="429"}[8m]))
+
+      '
+  - record: job:traefik_errors:ratio_rate40s
+    expr: '(sum(rate(traefik_service_requests_total{service="rag@file", code=~"5.."}[40s])) or vector(0))
+
+      /
+
+      sum(rate(traefik_service_requests_total{service="rag@file", code!="429"}[40s]))
+
+      '
+  - record: job:orion_gateway_latency_p95:5m
+    expr: "histogram_quantile(\n  0.95,\n  sum by (le) (rate(gateway_request_duration_seconds_bucket[5m]))\n)\n"
+  - record: backend:orion_gateway_latency_p95:5m
+    expr: "histogram_quantile(\n  0.95,\n  sum by (le, backend) (rate(gateway_request_duration_seconds_bucket[5m]))\n)\n"
+  - record: job:orion_quality_good_ratio:rate15m
+    expr: 'sum(rate(quality_reference_checks_total{result="good"}[15m]))
+
+      /
+
+      clamp_min(sum(rate(quality_reference_checks_total[15m])), 1e-9)
+
+      '
